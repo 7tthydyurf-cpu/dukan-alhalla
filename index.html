@@ -1672,7 +1672,7 @@ const sheepUIRefresh=setInterval(updateSheepButton,500);
 window.addEventListener('beforeunload',saveSheepState);
 
 // ===== ⛽ محطة الوقود البعيدة + خزان مستقل لكل مركبة =====
-const GAS_POS=new THREE.Vector3(164,0,-30),GAS_PUMP_POS=new THREE.Vector3(153,0,-30),GAS_SCALE=.18,GAS_PRICE=8;
+const GAS_POS=new THREE.Vector3(164,0,-30),GAS_YAW=-Math.PI/2,GAS_PUMP_LOCAL=new THREE.Vector3(.64,0,-1.71),GAS_PUMP_POS=new THREE.Vector3(165.71,0,-29.36),GAS_SCALE=1,GAS_PRICE=4;
 const GAS_CAP={tuk:100,car:100};
 let FUEL={tuk:12,car:60};
 try{const fs=JSON.parse(localStorage.getItem('dk_fuel_v1')||'null');if(fs&&fs.v===1){FUEL.tuk=Math.max(0,Math.min(GAS_CAP.tuk,Number(fs.tuk)||0));FUEL.car=Math.max(0,Math.min(GAS_CAP.car,Number(fs.car)||0))}}catch(e){}
@@ -1696,66 +1696,73 @@ let GAS_LOADING=false;
 function buildGasStation(){
  if(GAS_STATION)return;
  const root=new THREE.Group(),ground=sheepGround(GAS_POS.x,GAS_POS.z);
- root.position.set(GAS_POS.x,ground+.02,GAS_POS.z);
+ root.position.set(GAS_POS.x,ground,GAS_POS.z);root.rotation.y=GAS_YAW;
  const mat=(c,r=.82,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
- const asphalt=mat(0x292c2e,1),concrete=mat(0xb9b7ae,1),white=mat(0xe7e4d9,.92),red=mat(0xb51f25,.65),dark=mat(0x202326,.75),steel=mat(0x777b7b,.55,.35),glass= new THREE.MeshStandardMaterial({color:0x8fb4c6,roughness:.25,metalness:.1,transparent:true,opacity:.72}),green=mat(0x286c3d,.9);
- const add=(geo,ma,x,y,z,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(geo,ma);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);o.castShadow=true;o.receiveShadow=true;root.add(o);return o};
- const B=(w,h,d,ma,x,y,z)=>add(new THREE.BoxGeometry(w,h,d),ma,x,y,z);
+ const asphalt=mat(0x292c2e,1),concrete=mat(0xb9b7ae,1),white=mat(0xe7e4d9,.92),red=mat(0xb51f25,.65),dark=mat(0x202326,.75),steel=mat(0x777b7b,.55,.35),glass=new THREE.MeshStandardMaterial({color:0x8fb4c6,roughness:.2,metalness:.08,transparent:true,opacity:.82}),green=mat(0x286c3d,.9),brick=mat(0x986b4d,.95),yellow=mat(0xf0c84a,.55);
+ const add=(geo,ma,x,y,z,rx=0,ry=0,rz=0,collider=false)=>{const o=new THREE.Mesh(geo,ma);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);o.castShadow=true;o.receiveShadow=true;root.add(o);if(collider){o.userData.boxCollider={width:geo.parameters?.width||0,height:geo.parameters?.height||0,depth:geo.parameters?.depth||0};const w=o.userData.boxCollider.width,d=o.userData.boxCollider.depth;const pts=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]].map(([a,b])=>{const v=root.localToWorld(new THREE.Vector3(x+a,y,z+b));return [v.x,v.z]});const xs=pts.map(a=>a[0]),zs=pts.map(a=>a[1]);const rc=[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)];if(typeof RC!=='undefined')RC.push(rc);o.userData.rc=rc;}return o};
+ const B=(w,h,d,ma,x,y,z,collider=false)=>add(new THREE.BoxGeometry(w,h,d),ma,x,y,z,0,0,0,collider);
  const C=(rt,rb,h,ma,x,y,z,seg=16)=>add(new THREE.CylinderGeometry(rt,rb,h,seg),ma,x,y,z);
- const P=(w,d,ma,x,y,z)=>add(new THREE.PlaneGeometry(w,d),ma,x,y,z,-Math.PI/2);
- // Wide asphalt forecourt joined directly to the existing east-west road.
- P(40,30,asphalt,0,.09,0);
- P(30,8,asphalt,-31,.092,0);
- // Concrete curb and forecourt markings.
- for(let z of [-14.5,14.5])B(39,.16,.35,concrete,0,.12,z);
- for(let x of [-19.5,19.5])B(.35,.16, .35,concrete,x,.12,0);
- // REDSTAR canopy: thick fascia, flat roof and four weathered support columns.
- for(const x of [-6.7,6.7])for(const z of [-4.1,4.1]){
-   B(.42,4.55,.42,white,x,2.38,z);B(.52,.18,.52,steel,x,.18,z);
- }
- B(16.2,.62,10.5,white,0,4.95,0);
- B(16.5,.16,10.8,concrete,0,5.34,0);
- B(16.2,.18,.28,red,0,4.56,5.22);
- // Branded fascia sign facing the approach road.
+ // 1) Exact asphalt slab: 15.3 x 0.2 x 14 m, centered at (0.9,-0.06,-3).
+ B(15.3,.2,14,asphalt,.9,-.06,-3);
+ // Join the station's street-facing edge to the existing road without shifting the shop or canopy.
+ const approach=new THREE.Mesh(new THREE.PlaneGeometry(.2,10),asphalt);approach.rotation.x=-Math.PI/2;approach.position.set(0,-.055,9);root.add(approach);
+ // Raised curb strips, flush with the slab top.
+ B(15.3,.12,.16,concrete,.9,.10,-10.0);B(15.3,.12,.16,concrete,.9,.10,4.0);
+ // 2) Canopy roof and front fascia at the supplied coordinates.
+ B(8.8,.53,5.6,white,.57,3.31,-1.74);
+ B(5,.85,.12,red,1.1,3.47,.99);
+ // Weathered fascia face and REDSTAR sign.
+ B(4.78,.68,.025,concrete,1.1,3.47,1.064);
  const sc=document.createElement('canvas');sc.width=1024;sc.height=220;const cx=sc.getContext('2d');
- cx.fillStyle='#dedbd0';cx.fillRect(0,0,1024,220);cx.strokeStyle='#6e6a61';cx.lineWidth=10;cx.strokeRect(8,8,1008,204);
- cx.fillStyle='#bd1e26';cx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?48:105;const x=120+Math.cos(a)*r,y=110+Math.sin(a)*r;i?cx.lineTo(x,y):cx.moveTo(x,y)}cx.closePath();cx.fill();
+ cx.clearRect(0,0,1024,220);cx.fillStyle='#dedbd0';cx.fillRect(0,0,1024,220);cx.strokeStyle='#6e6a61';cx.lineWidth=9;cx.strokeRect(8,8,1008,204);
+ cx.fillStyle='#bd1e26';cx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?48:105,x=120+Math.cos(a)*r,y=110+Math.sin(a)*r;i?cx.lineTo(x,y):cx.moveTo(x,y)}cx.closePath();cx.fill();
  cx.fillStyle='#423b34';cx.font='bold 108px Arial';cx.textAlign='left';cx.textBaseline='middle';cx.fillText('REDSTAR GAS',250,115);
- const signTex=new THREE.CanvasTexture(sc);signTex.anisotropy=8;
- const sign=new THREE.Mesh(new THREE.PlaneGeometry(8.2,1.75),new THREE.MeshBasicMaterial({map:signTex}));sign.position.set(-8.18,4.9,0);sign.rotation.y=-Math.PI/2;root.add(sign);
- // Two realistic fuel islands and dispensers with displays, hoses and nozzles.
- for(const x of [-3.2,3.2]){
-   B(2.7,.22,1.65,concrete,x,.23,0);
-   B(.92,1.78,.78,white,x,1.22,0);
-   B(.72,.48,.035,dark,x,1.62,.405);
-   B(.5,.08,.04,red,x,1.94,.41);
-   B(.12,.32,.12,steel,x+.34,1.0,.43);
-   const pts=[new THREE.Vector3(x+.47,1.65,.42),new THREE.Vector3(x+.9,1.45,.62),new THREE.Vector3(x+.93,.65,.64),new THREE.Vector3(x+.68,.48,.5)];
-   const curve=new THREE.CatmullRomCurve3(pts);add(new THREE.TubeGeometry(curve,18,.045,7,false),dark,0,0,0);
-   B(.12,.28,.09,dark,x+.68,.57,.5);B(.08,.12,.08,red,x+.68,.42,.5);
- }
- // Convenience store building behind the canopy, with windows, entrance and brick side wall.
- B(10.5,4.7,6.4,white,10.6,2.38,-7.8);
- B(10.7,.22,6.6,concrete,10.6,4.82,-7.8);
- B(3.5,2.1,.12,glass,8.0,2.85,-4.54);
- B(2.3,2.1,.12,glass,12.2,2.85,-4.54);
- B(1.15,2.45,.18,red,15.25,1.25,-4.48);
- B(3.3,3.0,.22,mat(0x8b5c3e),17.35,1.5,-7.8);
- // Side service wall and green waste container.
- B(4.2,2.8,.28,mat(0x986b4d),10.5,1.4,-11.1);
- B(1.8,1.6,1.35,green,17.3,.86,-3.1);B(1.9,.12,1.42,dark,17.3,1.7,-3.1);
- // Lamp post and small forecourt details.
- C(.12,.18,6,steel,-13,3,7,12);B(1.1,.12,.45,steel,-12.6,5.9,7);
- // Painted parking / pump lane lines.
- const line=mat(0xd8d5c8,.9);for(let x of [-9.2,9.2])B(.12,.025,8,line,x,.075,0);
+ const signTex=new THREE.CanvasTexture(sc);signTex.anisotropy=8;const sign=new THREE.Mesh(new THREE.PlaneGeometry(4.7,.67),new THREE.MeshBasicMaterial({map:signTex}));sign.position.set(1.1,3.47,1.083);root.add(sign);
+ // Two support columns: exact 0.12 x 2.95 x 1.18 m, centers x=-0.32 and x=1.60.
+ for(const x of [-.32,1.60]){B(.12,2.95,1.18,white,x,1.525,-1.74,true);B(.22,.12,1.28,steel,x,.06,-1.74)}
+ // Pump island: exact dimensions and center.
+ B(2.5,.68,1.18,concrete,.63,-.16,-1.67,true);
+ // Pump housing dimensions 0.58 x 1.04 x 0.36; coordinate is its base/pivot.
+ const pump=new THREE.Group();pump.position.set(.64,.16,-1.71);root.add(pump);
+ const pumpBody=new THREE.Mesh(new THREE.BoxGeometry(.58,1.04,.36),white);pumpBody.position.set(0,.52,0);pumpBody.castShadow=true;pumpBody.receiveShadow=true;pump.add(pumpBody);pump.userData.boxCollider={width:.58,height:1.04,depth:.36};{const pp=[[-.29,-.18],[.29,-.18],[.29,.18],[-.29,.18]].map(([a,b])=>{const v=root.localToWorld(new THREE.Vector3(.64+a,.68,-1.71+b));return [v.x,v.z]});const xs=pp.map(a=>a[0]),zs=pp.map(a=>a[1]);const prc=[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)];RC.push(prc);pump.userData.rc=prc;}
+ const pbox=(w,h,d,ma,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),ma);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;pump.add(o);return o};
+ const screen=pbox(.38,.25,.025,glass,0,.78,.194);
+ pbox(.42,.07,.025,red,0,.94,.195);pbox(.12,.12,.025,steel,.18,.48,.195);
+ // Digital readout on the pump, legible at close range.
+ const pc=document.createElement('canvas');pc.width=512;pc.height=180;const pctx=pc.getContext('2d');pctx.fillStyle='#10191a';pctx.fillRect(0,0,512,180);pctx.fillStyle='#8cff9b';pctx.font='bold 64px monospace';pctx.fillText('4.00 $',38,112);const ptex=new THREE.CanvasTexture(pc);const pdisp=new THREE.Mesh(new THREE.PlaneGeometry(.34,.12),new THREE.MeshBasicMaterial({map:ptex}));pdisp.position.set(0,.78,.211);pump.add(pdisp);
+ // Hose and nozzle (separate meshes); nozzle is held at its hanger until interaction is wired.
+ const nozzlePivot=new THREE.Group();nozzlePivot.position.set(-.21,.61,.35);nozzlePivot.rotation.z=Math.PI;nozzlePivot.rotation.y=Math.PI; pump.add(nozzlePivot);
+ const nozzle=new THREE.Mesh(new THREE.BoxGeometry(.04,.33,.22),steel);nozzle.position.set(0,-.165,0);nozzle.castShadow=true;nozzlePivot.add(nozzle);
+ const grip=new THREE.Mesh(new THREE.BoxGeometry(.055,.11,.07),dark);grip.position.set(0,-.27,.015);nozzlePivot.add(grip);
+ const ghostMat=new THREE.MeshBasicMaterial({color:0x7be7ff,transparent:true,opacity:.24,wireframe:true});const ghost=new THREE.Mesh(new THREE.BoxGeometry(.04,.33,.22),ghostMat);ghost.position.copy(nozzle.position);nozzlePivot.add(ghost);
+ const hosePts=[];for(let i=0;i<9;i++){const t=i/8;hosePts.push(new THREE.Vector3(-.26-.12*Math.sin(t*Math.PI),.9-t*.58,.18+t*.22+.18*Math.sin(t*Math.PI)))}
+ const hoseCurve=new THREE.CatmullRomCurve3(hosePts);const hose=new THREE.Mesh(new THREE.TubeGeometry(hoseCurve,32,.022,7,false),dark);pump.add(hose);
+ // Convenience store: exact 6.9 x 2.45 x 2.6 m box at (0.56,1.28,-5.8).
+ B(6.9,2.45,2.6,white,.56,1.28,-5.8,true);
+ // Store front faces +z; glass windows and door are placed on that wall.
+ B(1.75,1.0,.035,glass,-.95,1.55,-4.475);B(1.75,1.0,.035,glass,1.05,1.55,-4.475);
+ B(.85,2.05,.06,red,2.55,1.05,-4.46,true);B(.68,1.8,.025,glass,2.55,1.05,-4.415);
+ // Three low perimeter walls, each 1.5 m high.
+ B(12,1.5,.16,brick,.55,.75,-7.05,true);
+ B(.16,1.5,3,brick,6.5,.75,-5.55,true);
+ B(.16,1.5,5,brick,-5.35,.75,-4.55,true);
+ // Pump details: hose return hook and small warning strip.
+ B(.09,.16,.08,steel,-.21,.85,.20);B(.44,.035,.025,yellow,.64,1.02,-1.50);
+ // Twelve optional ghost delivery positions on the right side of the forecourt.
+ const ghostBox=(w,h,d,x,y,z,color)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.20,wireframe:true}));m.position.set(x,y,z);root.add(m);m.userData.deliveryGhost=true;return m};
+ for(let i=0;i<4;i++)ghostBox(.37,.32,.36,6.2,.16,-4.3-i*.47,0xf0c84a);
+ for(let i=0;i<4;i++)ghostBox(.30,.33,.43,4.2,.165,-5.3-i*.47,0x7bd8ff);
+ for(let i=0;i<4;i++)ghostBox(.38,.55,.38,5.25+i*.32,.275,-6.7,0xd98a43);
+ // Store/pump collision boxes have been added to RC in world coordinates.
+ root.userData.gasStationDimensions='meters';root.userData.gasStationOrigin=GAS_POS.clone();
  S.add(root);GAS_STATION=root;
- console.log('REDSTAR-style gas station built at',GAS_POS.x,GAS_POS.z);
+ console.log('Meter-accurate gas station built at',GAS_POS.x,GAS_POS.z);
 }
 function loadGasStation(){if(GAS_LOADING||GAS_STATION)return;GAS_LOADING=true;try{buildGasStation()}catch(e){console.warn('gas station build',e);toast('⚠ تعذّر تجهيز محطة الوقود')}finally{GAS_LOADING=false}}
 
 const gasBtn=document.createElement('button');gasBtn.id='gasPrompt';gasBtn.textContent='Gas';gasBtn.style.cssText='display:none;position:fixed;z-index:35;left:50%;bottom:calc(112px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:12px 28px;border:2px solid #ffe18a;border-radius:14px;background:linear-gradient(135deg,#168a42,#075a2b);color:#fff;font:bold 19px Arial;box-shadow:none;text-shadow:none';app.appendChild(gasBtn);
 const gasModal=document.createElement('div');gasModal.id='gasModal';gasModal.style.cssText='display:none;position:fixed;inset:0;z-index:80;background:#000b;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:Tahoma,Arial';
-gasModal.innerHTML='<div style="width:min(420px,100%);background:linear-gradient(155deg,#243b32,#101b18);border:2px solid #d9b85b;border-radius:20px;padding:18px;color:#fff;box-shadow:0 15px 45px #000b"><div style="display:flex;align-items:center;justify-content:space-between"><b style="font-size:21px">⛽ محطة الوقود</b><button id="gasClose" style="background:#713b32;padding:7px 12px">✕</button></div><div id="gasVehicle" style="margin:14px 0 8px;color:#ffe18a;font-weight:bold"></div><div id="gasStats" style="line-height:2;font-size:15px"></div><label style="display:block;margin-top:12px">كمية الوقود (لتر)</label><input id="gasLiters" type="number" min="0.1" step="0.1" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #8ca89a;background:#fff;color:#17231d;font-size:18px;margin:7px 0"><div id="gasCost" style="font-weight:bold;color:#ffe18a;margin:8px 0 14px">التكلفة: 0 ج</div><div style="display:flex;gap:8px"><button id="gasFull" class="g" style="flex:1;background:#277b48">تعبئة الخزان بالكامل</button><button id="gasBuy" class="g" style="flex:1;background:#168a42">شراء الوقود</button></div><div style="font-size:11px;opacity:.7;margin-top:12px">سعر اللتر داخل اللعبة: 8 ج — تُحفظ كمية الوقود تلقائياً</div></div>';
+gasModal.innerHTML='<div style="width:min(420px,100%);background:linear-gradient(155deg,#243b32,#101b18);border:2px solid #d9b85b;border-radius:20px;padding:18px;color:#fff;box-shadow:0 15px 45px #000b"><div style="display:flex;align-items:center;justify-content:space-between"><b style="font-size:21px">Gas station</b><button id="gasClose" style="width:52px;height:52px;background:#713b32;border:0;border-radius:12px;color:#fff;font-size:25px">✕</button></div><div style="margin:10px 0 8px;color:#e9e9e9">Select the amount of gasoline</div><div id="gasVehicle" style="margin:8px 0;color:#ffe18a;font-weight:bold"></div><div id="gasStats" style="line-height:1.8;font-size:14px"></div><div style="display:flex;align-items:center;justify-content:center;gap:16px;margin:16px 0"><button id="gasMinus" style="width:64px;height:64px;font-size:30px;border:0;border-radius:14px;background:#394b43;color:#fff">−</button><input id="gasLiters" type="number" min="0" step="1" value="1" style="width:100px;text-align:center;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #8ca89a;background:#fff;color:#17231d;font-size:22px"><button id="gasPlus" style="width:64px;height:64px;font-size:30px;border:0;border-radius:14px;background:#277b48;color:#fff">+</button></div><div id="gasCost" style="font-weight:bold;color:#ffe18a;margin:8px 0 14px;text-align:center">Total: $0</div><button id="gasBuy" class="g" style="width:100%;background:#168a42;padding:14px;font-size:18px">Buy</button></div>';
 app.appendChild(gasModal);
 const gasEl=id=>document.getElementById(id);
 function closestGasVehicle(){const a=[CAR,window.__tukVehicle].filter(v=>v&&v.g&&v.loaded!==false).map(v=>({v,d:Math.hypot(v.g.position.x-GAS_PUMP_POS.x,v.g.position.z-GAS_PUMP_POS.z)})).sort((a,b)=>a.d-b.d);return a[0]||null}
@@ -1767,16 +1774,16 @@ function gasOpen(){
  GAS_TARGET=v;const cap=fuelCapacity(v),cur=fuelFor(v),max=Math.max(0,cap-cur);
  gasEl('gasVehicle').textContent=v===window.__tukVehicle?'🛺 مركبة زنجيشن':'🚙 السيارة';
  gasEl('gasStats').innerHTML='سعة الخزان: <b>'+cap.toFixed(0)+' لتر</b><br>الوقود الحالي: <b>'+cur.toFixed(1)+' لتر</b><br>المتبقي للتعبئة: <b>'+max.toFixed(1)+' لتر</b><br>رصيدك: <b>'+Number(money).toFixed(0)+' ج</b>';
- gasEl('gasLiters').max=max.toFixed(1);gasEl('gasLiters').value=Math.min(max,10).toFixed(1);gasEl('gasLiters').disabled=max<=0;gasCostUpdate();gasModal.style.display='flex';
+ gasEl('gasLiters').max=Math.floor(max);gasEl('gasLiters').value=Math.min(Math.floor(max),10);gasEl('gasLiters').disabled=max<1;gasCostUpdate();gasModal.style.display='flex';
 }
-function gasCostUpdate(){const n=Math.max(0,Number(gasEl('gasLiters').value)||0);gasEl('gasCost').textContent='التكلفة: '+(n*GAS_PRICE).toFixed(1)+' ج';}
+function gasCostUpdate(){const n=Math.max(0,Math.floor(Number(gasEl('gasLiters').value)||0));gasEl('gasLiters').value=n;gasEl('gasCost').textContent='Total: $'+(n*GAS_PRICE).toFixed(2);}
 gasBtn.onclick=gasOpen;gasEl('gasClose').onclick=()=>gasModal.style.display='none';gasModal.addEventListener('click',e=>{if(e.target===gasModal)gasModal.style.display='none'});gasEl('gasLiters').addEventListener('input',gasCostUpdate);
-gasEl('gasFull').onclick=()=>{if(!GAS_TARGET)return;const n=Math.max(0,fuelCapacity(GAS_TARGET)-fuelFor(GAS_TARGET));gasEl('gasLiters').value=n.toFixed(1);gasCostUpdate()};
+gasEl('gasMinus').onclick=()=>{gasEl('gasLiters').value=Math.max(0,(Number(gasEl('gasLiters').value)||0)-1);gasCostUpdate()};gasEl('gasPlus').onclick=()=>{gasEl('gasLiters').value=Math.min(Number(gasEl('gasLiters').max)||100,(Number(gasEl('gasLiters').value)||0)+1);gasCostUpdate()};
 gasEl('gasBuy').onclick=()=>{
- const v=GAS_TARGET;if(!v)return;const cap=fuelCapacity(v),cur=fuelFor(v),n=Math.max(0,Number(gasEl('gasLiters').value)||0),cost=n*GAS_PRICE;
+ const v=GAS_TARGET;if(!v)return;const cap=fuelCapacity(v),cur=fuelFor(v),n=Math.max(0,Math.floor(Number(gasEl('gasLiters').value)||0)),cost=n*GAS_PRICE;
  if(Math.abs(v.v||0)>.35)return toast('🛑 أوقف المركبة أولاً');
- if(n<.1)return toast('أدخل كمية الوقود المطلوبة');if(n>cap-cur+.001)return toast('الكمية أكبر من سعة الخزان المتبقية');if(money<cost)return toast('💸 رصيدك لا يكفي لشراء الوقود');
- money-=cost;FUEL[fuelKey(v)]=Math.min(cap,cur+n);saveFuel();if(typeof hud==='function')hud();gasModal.style.display='none';toast('✅ تمت تعبئة '+n.toFixed(1)+' لتر — تم خصم '+cost.toFixed(1)+' ج');
+ if(n<1)return toast('Select at least 1 unit');if(n>cap-cur+.001)return toast('الكمية أكبر من سعة الخزان المتبقية');if(money<cost)return toast('Not enough money');
+ money-=cost;FUEL[fuelKey(v)]=Math.min(cap,cur+n);saveFuel();if(typeof hud==='function')hud();gasModal.style.display='none';toast('Refueled.');
 };
 const fuelHud=document.createElement('div');fuelHud.id='fuelHud';fuelHud.style.cssText='display:none;background:#173c2d;color:#fff;border:1px solid #b9dc75;border-radius:8px;padding:5px 9px;font:bold 12px Tahoma;direction:rtl';document.getElementById('hud').appendChild(fuelHud);
 setInterval(()=>{
@@ -1823,7 +1830,7 @@ setInterval(()=>{
   const road=(pts)=>{ctx.beginPath();pts.forEach((p,i)=>{const x=sx(p[0]),y=sy(p[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle='#b7b5a8';ctx.lineWidth=7;ctx.stroke();ctx.strokeStyle='#c99b4e';ctx.lineWidth=3.2;ctx.stroke()};
   road([[25,-95],[25,95]]);
   road([[13.2,12],[1.4,12],[-10.4,12],[-22.2,12],[-34,12],[-45.8,12],[-57.6,12]]);
-  road([[36.8,-30],[48.6,-30],[60.4,-30],[72.2,-30],[84,-30],[95.8,-30],[107.6,-30],[119.4,-30],[131.2,-30],[143,-30],[150,-30]]);
+  road([[36.8,-30],[48.6,-30],[60.4,-30],[72.2,-30],[84,-30],[95.8,-30],[107.6,-30],[119.4,-30],[131.2,-30],[143,-30],[150,-30],[160,-30]]);
   // Location markers correspond to actual coordinates in the game code.
   function marker(x,z,color,label,align='left'){
    const px=sx(x),py=sy(z);ctx.fillStyle='#111';ctx.beginPath();ctx.arc(px,py,7,0,Math.PI*2);ctx.fill();ctx.fillStyle=color;ctx.beginPath();ctx.arc(px,py,4.5,0,Math.PI*2);ctx.fill();
