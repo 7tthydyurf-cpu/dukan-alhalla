@@ -990,7 +990,7 @@ function staffUpdate(dt){
  EMPS.slice().forEach(e=>eUpd(e,dt))}
 
 // ===== الإعدادات: رفع صوت مخصص + فحص التحديثات =====
-const APP_VER='1.10.1';
+const APP_VER='1.10.2';
 const SETS=(()=>{try{return JSON.parse(localStorage.getItem('dk_set')||'{}')}catch(e){return{}}})();
 Object.assign(AUD.vol,SETS.vol||{});SETS.names=SETS.names||{};
 const saveSets=()=>{try{localStorage.setItem('dk_set',JSON.stringify({vol:AUD.vol,names:SETS.names}))}catch(e){}};
@@ -1386,7 +1386,7 @@ const css=document.createElement('style');css.textContent='#mp{display:flex;z-in
 const ov=document.createElement('div');ov.className='modal';ov.id='mp';ov.innerHTML='<div class="box" id="mpBox"></div>';app.appendChild(ov);
 const box=q('mpBox');let started=false;
 const ui=(h)=>{stopScan();box.innerHTML=h+'<div id="mpMsg"></div>'};const msg=t=>{const e=q('mpMsg');if(e)e.textContent=t};
-const hide=()=>{stopScan();ov.style.display='none';started=true};
+const hide=()=>{stopScan();ov.style.display='none';started=true;const mb=document.getElementById('worldMapBtn');if(mb)mb.style.display='block'};
 function mainUI(){ui('<h2 style="margin:6px">🏪 دكان الحلّة</h2><button class="big g" id="mpS">👤 لعب فردي</button><button class="big" id="mpM" style="background:#2a6fb0">👥 لعب جماعي</button>');q('mpS').onclick=hide;q('mpM').onclick=multiUI}
 function multiUI(){if(link)return linkedUI();ui('<h3 style="margin:4px">👥 لعب جماعي — بدون إنترنت</h3><p>شغّل نقطة اتصال (هوتسبوت) في أحد الجهازين وصِل الجهاز الثاني بها، أو وصّلوا الجهازين بنفس شبكة الواي فاي. ثم اختاروا:</p><button class="big g" id="mpH">📡 استضافة غرفة</button><button class="big" id="mpJ" style="background:#2a6fb0">🔍 البحث عن صديق والانضمام</button><button id="mpB" style="background:#555;width:100%">رجوع</button>');q('mpH').onclick=host;q('mpJ').onclick=joinUI;q('mpB').onclick=()=>started?hide():mainUI()}
 function linkedUI(){ui('<h3>✅ متصل بصديقك</h3><button class="big" id="mpX" style="background:#c0392b">🔌 قطع الاتصال</button><button class="big g" id="mpC">متابعة اللعب</button>');q('mpX').onclick=()=>{endPC();hide()};q('mpC').onclick=hide}
@@ -1693,17 +1693,66 @@ function fuelDriveTick(dt){
 // الطريق الإضافي يواصل الطريق الحالي إلى المحطة دون تغيير مسار الدكاكين أو الحظيرة.
 // المحطة محملة كملف مستقل ليبقى حجم index.html مناسباً، ويُخزّنها عامل الخدمة للعمل دون إنترنت.
 let GAS_LOADING=false;
-function loadGasStation(){
- if(GAS_LOADING||GAS_STATION)return;GAS_LOADING=true;
- try{new THREE.GLTFLoader().load('./gas_station.glb?v=1.10.1',g=>{
-  try{const st=g.scene;prep(st);st.rotation.y=Math.PI/2;st.scale.setScalar(GAS_SCALE);st.updateMatrixWorld(true);
-   const bb=new THREE.Box3().setFromObject(st);const gy=sheepGround(GAS_POS.x,GAS_POS.z);
-   st.position.set(GAS_POS.x,gy-bb.min.y+.15,GAS_POS.z);S.add(st);GAS_STATION=st;console.log('Gas station ready',bb.min,bb.max);
-  }catch(err){console.warn('gas station setup',err);toast('⚠ تعذّر تجهيز محطة الوقود')}
-  GAS_LOADING=false;
- },undefined,e=>{GAS_LOADING=false;console.warn('gas station model',e);toast('⚠ تعذّر تحميل محطة الوقود؛ تحقق من gas_station.glb')})}
- catch(e){GAS_LOADING=false;console.warn('gas station',e)}
+function buildGasStation(){
+ if(GAS_STATION)return;
+ const root=new THREE.Group(),ground=sheepGround(GAS_POS.x,GAS_POS.z);
+ root.position.set(GAS_POS.x,ground+.02,GAS_POS.z);
+ const mat=(c,r=.82,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+ const asphalt=mat(0x292c2e,1),concrete=mat(0xb9b7ae,1),white=mat(0xe7e4d9,.92),red=mat(0xb51f25,.65),dark=mat(0x202326,.75),steel=mat(0x777b7b,.55,.35),glass= new THREE.MeshStandardMaterial({color:0x8fb4c6,roughness:.25,metalness:.1,transparent:true,opacity:.72}),green=mat(0x286c3d,.9);
+ const add=(geo,ma,x,y,z,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(geo,ma);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);o.castShadow=true;o.receiveShadow=true;root.add(o);return o};
+ const B=(w,h,d,ma,x,y,z)=>add(new THREE.BoxGeometry(w,h,d),ma,x,y,z);
+ const C=(rt,rb,h,ma,x,y,z,seg=16)=>add(new THREE.CylinderGeometry(rt,rb,h,seg),ma,x,y,z);
+ const P=(w,d,ma,x,y,z)=>add(new THREE.PlaneGeometry(w,d),ma,x,y,z,-Math.PI/2);
+ // Wide asphalt forecourt joined directly to the existing east-west road.
+ P(40,30,asphalt,0,.045,0);
+ P(30,8,asphalt,-31,.047,0);
+ // Concrete curb and forecourt markings.
+ for(let z of [-14.5,14.5])B(39,.16,.35,concrete,0,.12,z);
+ for(let x of [-19.5,19.5])B(.35,.16, .35,concrete,x,.12,0);
+ // REDSTAR canopy: thick fascia, flat roof and four weathered support columns.
+ for(const x of [-6.7,6.7])for(const z of [-4.1,4.1]){
+   B(.42,4.55,.42,white,x,2.38,z);B(.52,.18,.52,steel,x,.18,z);
+ }
+ B(16.2,.62,10.5,white,0,4.95,0);
+ B(16.5,.16,10.8,concrete,0,5.34,0);
+ B(16.2,.18,.28,red,0,4.56,5.22);
+ // Branded fascia sign facing the approach road.
+ const sc=document.createElement('canvas');sc.width=1024;sc.height=220;const cx=sc.getContext('2d');
+ cx.fillStyle='#dedbd0';cx.fillRect(0,0,1024,220);cx.strokeStyle='#6e6a61';cx.lineWidth=10;cx.strokeRect(8,8,1008,204);
+ cx.fillStyle='#bd1e26';cx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?48:105;const x=120+Math.cos(a)*r,y=110+Math.sin(a)*r;i?cx.lineTo(x,y):cx.moveTo(x,y)}cx.closePath();cx.fill();
+ cx.fillStyle='#423b34';cx.font='bold 108px Arial';cx.textAlign='left';cx.textBaseline='middle';cx.fillText('REDSTAR GAS',250,115);
+ const signTex=new THREE.CanvasTexture(sc);signTex.anisotropy=8;
+ const sign=new THREE.Mesh(new THREE.PlaneGeometry(8.2,1.75),new THREE.MeshBasicMaterial({map:signTex}));sign.position.set(-8.18,4.9,0);sign.rotation.y=-Math.PI/2;root.add(sign);
+ // Two realistic fuel islands and dispensers with displays, hoses and nozzles.
+ for(const x of [-3.2,3.2]){
+   B(2.7,.22,1.65,concrete,x,.23,0);
+   B(.92,1.78,.78,white,x,1.22,0);
+   B(.72,.48,.035,dark,x,1.62,.405);
+   B(.5,.08,.04,red,x,1.94,.41);
+   B(.12,.32,.12,steel,x+.34,1.0,.43);
+   const pts=[new THREE.Vector3(x+.47,1.65,.42),new THREE.Vector3(x+.9,1.45,.62),new THREE.Vector3(x+.93,.65,.64),new THREE.Vector3(x+.68,.48,.5)];
+   const curve=new THREE.CatmullRomCurve3(pts);add(new THREE.TubeGeometry(curve,18,.045,7,false),dark,0,0,0);
+   B(.12,.28,.09,dark,x+.68,.57,.5);B(.08,.12,.08,red,x+.68,.42,.5);
+ }
+ // Convenience store building behind the canopy, with windows, entrance and brick side wall.
+ B(10.5,4.7,6.4,white,10.6,2.38,-7.8);
+ B(10.7,.22,6.6,concrete,10.6,4.82,-7.8);
+ B(3.5,2.1,.12,glass,8.0,2.85,-4.54);
+ B(2.3,2.1,.12,glass,12.2,2.85,-4.54);
+ B(1.15,2.45,.18,red,15.25,1.25,-4.48);
+ B(3.3,3.0,.22,mat(0x8b5c3e),17.35,1.5,-7.8);
+ // Side service wall and green waste container.
+ B(4.2,2.8,.28,mat(0x986b4d),10.5,1.4,-11.1);
+ B(1.8,1.6,1.35,green,17.3,.86,-3.1);B(1.9,.12,1.42,dark,17.3,1.7,-3.1);
+ // Lamp post and small forecourt details.
+ C(.12,.18,6,steel,-13,3,7,12);B(1.1,.12,.45,steel,-12.6,5.9,7);
+ // Painted parking / pump lane lines.
+ const line=mat(0xd8d5c8,.9);for(let x of [-9.2,9.2])B(.12,.025,8,line,x,.075,0);
+ S.add(root);GAS_STATION=root;
+ console.log('REDSTAR-style gas station built at',GAS_POS.x,GAS_POS.z);
 }
+function loadGasStation(){if(GAS_LOADING||GAS_STATION)return;GAS_LOADING=true;try{buildGasStation()}catch(e){console.warn('gas station build',e);toast('⚠ تعذّر تجهيز محطة الوقود')}finally{GAS_LOADING=false}}
+
 const gasBtn=document.createElement('button');gasBtn.id='gasPrompt';gasBtn.textContent='Gas';gasBtn.style.cssText='display:none;position:fixed;z-index:35;left:50%;bottom:calc(112px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:12px 28px;border:2px solid #ffe18a;border-radius:14px;background:linear-gradient(135deg,#168a42,#075a2b);color:#fff;font:bold 19px Arial;box-shadow:0 5px 18px #000a';app.appendChild(gasBtn);
 const gasModal=document.createElement('div');gasModal.id='gasModal';gasModal.style.cssText='display:none;position:fixed;inset:0;z-index:80;background:#000b;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:Tahoma,Arial';
 gasModal.innerHTML='<div style="width:min(420px,100%);background:linear-gradient(155deg,#243b32,#101b18);border:2px solid #d9b85b;border-radius:20px;padding:18px;color:#fff;box-shadow:0 15px 45px #000b"><div style="display:flex;align-items:center;justify-content:space-between"><b style="font-size:21px">⛽ محطة الوقود</b><button id="gasClose" style="background:#713b32;padding:7px 12px">✕</button></div><div id="gasVehicle" style="margin:14px 0 8px;color:#ffe18a;font-weight:bold"></div><div id="gasStats" style="line-height:2;font-size:15px"></div><label style="display:block;margin-top:12px">كمية الوقود (لتر)</label><input id="gasLiters" type="number" min="0.1" step="0.1" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #8ca89a;background:#fff;color:#17231d;font-size:18px;margin:7px 0"><div id="gasCost" style="font-weight:bold;color:#ffe18a;margin:8px 0 14px">التكلفة: 0 ج</div><div style="display:flex;gap:8px"><button id="gasFull" class="g" style="flex:1;background:#277b48">تعبئة الخزان بالكامل</button><button id="gasBuy" class="g" style="flex:1;background:#168a42">شراء الوقود</button></div><div style="font-size:11px;opacity:.7;margin-top:12px">سعر اللتر داخل اللعبة: 8 ج — تُحفظ كمية الوقود تلقائياً</div></div>';
@@ -1737,6 +1786,59 @@ setInterval(()=>{
  gasBtn.style.display=d<12?'block':'none';
  if(DRV&&DRV.g){const k=fuelKey(DRV);fuelHud.style.display='block';fuelHud.textContent='⛽ '+FUEL[k].toFixed(1)+' / '+GAS_CAP[k]+' L'}else fuelHud.style.display='none';
 },250);
+
+
+// ===== خريطة العالم: تُرسم من مواقع الطرق والمباني الموجودة فعلياً =====
+(()=>{
+ const mapBtn=document.createElement('button');mapBtn.id='worldMapBtn';mapBtn.type='button';mapBtn.textContent='🗺';
+ mapBtn.style.cssText='position:fixed;z-index:42;left:14px;top:calc(76px + env(safe-area-inset-top));width:52px;height:52px;border:2px solid #74c9e9;border-radius:15px;background:#102a3ddd;color:#fff;font-size:25px;box-shadow:0 3px 12px #0008;display:none';document.body.appendChild(mapBtn);
+ const modal=document.createElement('div');modal.id='worldMapModal';modal.style.cssText='display:none;position:fixed;inset:0;z-index:120;background:#080b0feF;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;font-family:Arial,Tahoma,sans-serif';
+ modal.innerHTML='<div style="width:min(96vw,760px);height:min(92dvh,760px);display:flex;flex-direction:column;background:#202427;border:1px solid #687078;border-radius:16px;overflow:hidden;box-shadow:0 12px 40px #000b"><div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;color:#fff;background:#15191d"><b style="font-size:18px">خريطة دكان الحلة</b><button id="mapClose" style="border:0;border-radius:10px;padding:8px 14px;background:#48515a;color:white;font-weight:bold">رجوع ✕</button></div><canvas id="worldMapCanvas" style="width:100%;height:100%;min-height:0;flex:1;display:block"></canvas><div style="padding:9px 12px;color:#e8e8e8;font-size:12px;display:flex;gap:14px;flex-wrap:wrap;background:#15191d"><span>🟡 الطرق الموجودة</span><span>🔵 موقعك الحالي</span><span>🏪 الدكان</span><span>⛽ محطة الوقود</span><span>🐑 حظيرة الأغنام</span></div></div>';
+ document.body.appendChild(modal);
+ const canvas=modal.querySelector('#worldMapCanvas'),ctx=canvas.getContext('2d');
+ const bounds={minX:-390,maxX:420,minZ:-410,maxZ:400};
+ const sx=x=>(x-bounds.minX)/(bounds.maxX-bounds.minX)*canvas.width;
+ const sy=z=>(bounds.maxZ-z)/(bounds.maxZ-bounds.minZ)*canvas.height;
+ function drawMap(){
+  if(modal.style.display!=='flex')return;
+  const w=Math.max(320,canvas.clientWidth),h=Math.max(320,canvas.clientHeight);
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  ctx.setTransform(1,0,0,1,0,0);const W=w,H=h;
+  // Grayscale elevation field sampled from the same terrain height function used by the world.
+  const img=ctx.createImageData(W,H),stepX=(bounds.maxX-bounds.minX)/W,stepZ=(bounds.maxZ-bounds.minZ)/H;
+  for(let py=0;py<H;py++)for(let px=0;px<W;px++){
+   const hh=hgt(bounds.minX+(px+.5)*stepX,bounds.maxZ-(py+.5)*stepZ),v=Math.max(48,Math.min(154,70+hh*1.05));
+   const k=(py*W+px)*4;img.data[k]=v;img.data[k+1]=v+1;img.data[k+2]=v+3;img.data[k+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+  // Subtle topographic contour lines sampled from the real height field.
+  ctx.strokeStyle='rgba(15,18,20,.34)';ctx.lineWidth=.8;
+  const nx=95,nz=95,vals=[];for(let j=0;j<=nz;j++){vals[j]=[];for(let i=0;i<=nx;i++)vals[j][i]=hgt(bounds.minX+i/nx*(bounds.maxX-bounds.minX),bounds.maxZ-j/nz*(bounds.maxZ-bounds.minZ))}
+  for(let level=5;level<=80;level+=5){ctx.beginPath();for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
+   const x0=i/nx*W,x1=(i+1)/nx*W,y0=j/nz*H,y1=(j+1)/nz*H,v=[vals[j][i],vals[j][i+1],vals[j+1][i+1],vals[j+1][i]],p=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]],hits=[];
+   for(let e=0;e<4;e++){const n=(e+1)%4,a=v[e],b=v[n];if((a<level&&b>=level)||(b<level&&a>=level)){const t=(level-a)/(b-a);hits.push([p[e][0]+(p[n][0]-p[e][0])*t,p[e][1]+(p[n][1]-p[e][1])*t])}}
+   if(hits.length>=2){ctx.moveTo(hits[0][0],hits[0][1]);ctx.lineTo(hits[1][0],hits[1][1]);if(hits.length===4){ctx.moveTo(hits[2][0],hits[2][1]);ctx.lineTo(hits[3][0],hits[3][1])}}
+  }ctx.stroke()}
+  // Only real road segments already present in the game world; no invented POIs.
+  const road=(pts)=>{ctx.beginPath();pts.forEach((p,i)=>{const x=sx(p[0]),y=sy(p[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.lineJoin='round';ctx.lineCap='round';ctx.strokeStyle='#b7b5a8';ctx.lineWidth=7;ctx.stroke();ctx.strokeStyle='#c99b4e';ctx.lineWidth=3.2;ctx.stroke()};
+  road([[25,-95],[25,95]]);
+  road([[13.2,12],[1.4,12],[-10.4,12],[-22.2,12],[-34,12],[-45.8,12],[-57.6,12]]);
+  road([[36.8,-30],[48.6,-30],[60.4,-30],[72.2,-30],[84,-30],[95.8,-30],[107.6,-30],[119.4,-30],[131.2,-30],[143,-30],[150,-30]]);
+  // Location markers correspond to actual coordinates in the game code.
+  function marker(x,z,color,label,align='left'){
+   const px=sx(x),py=sy(z);ctx.fillStyle='#111';ctx.beginPath();ctx.arc(px,py,7,0,Math.PI*2);ctx.fill();ctx.fillStyle=color;ctx.beginPath();ctx.arc(px,py,4.5,0,Math.PI*2);ctx.fill();
+   ctx.font='bold 13px Arial';ctx.textAlign=align;ctx.lineWidth=3;ctx.strokeStyle='#171b1e';ctx.strokeText(label,px+(align==='right'?-11:11),py-9);ctx.fillStyle='#fff';ctx.fillText(label,px+(align==='right'?-11:11),py-9);
+  }
+  marker(0,0,'#f1c35b','Shop');
+  marker(164,-30,'#ef5d50','Gas Station','right');
+  marker(25,-130,'#e8e4d6','Sheep Farm');
+  const player=(typeof DRV!=='undefined'&&DRV&&DRV.g)?DRV.g.position:P;
+  if(player){const px=sx(player.x),py=sy(player.z);ctx.save();ctx.translate(px,py);ctx.fillStyle='#40c9ff';ctx.strokeStyle='#07131c';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(9,10);ctx.lineTo(0,6);ctx.lineTo(-9,10);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();ctx.fillStyle='#fff';ctx.font='bold 12px Arial';ctx.textAlign='center';ctx.fillText('YOU',px,py+25)}
+  // Frame and compass.
+  ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1;ctx.strokeRect(.5,.5,W-1,H-1);ctx.fillStyle='#fff';ctx.font='bold 14px Arial';ctx.textAlign='center';ctx.fillText('N ↑',W/2,20);
+ }
+ mapBtn.onclick=()=>{modal.style.display='flex';drawMap()};modal.querySelector('#mapClose').onclick=()=>modal.style.display='none';modal.addEventListener('click',e=>{if(e.target===modal)modal.style.display='none'});window.addEventListener('resize',drawMap);setInterval(drawMap,650);
+})();
 
 mainUI();
 })();
