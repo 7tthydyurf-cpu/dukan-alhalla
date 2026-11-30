@@ -990,7 +990,7 @@ function staffUpdate(dt){
  EMPS.slice().forEach(e=>eUpd(e,dt))}
 
 // ===== الإعدادات: رفع صوت مخصص + فحص التحديثات =====
-const APP_VER='1.10.7';
+const APP_VER='1.10.8';
 const SETS=(()=>{try{return JSON.parse(localStorage.getItem('dk_set')||'{}')}catch(e){return{}}})();
 Object.assign(AUD.vol,SETS.vol||{});SETS.names=SETS.names||{};
 const saveSets=()=>{try{localStorage.setItem('dk_set',JSON.stringify({vol:AUD.vol,names:SETS.names}))}catch(e){}};
@@ -1289,7 +1289,7 @@ TUK.load=function(){if(this.loaded)return;try{
  hb(.86,.05,1.62,0,.64,.07);hb(.05,.3,1.62,.43,.8,.07);hb(.05,.3,1.62,-.43,.8,.07);hb(.86,.3,.05,0,.8,-.72);hb(.86,.3,.05,0,.8,.86);hb(.6,.9,1.3,0,.75,1.75);
  this.loaded=true;try{$('tukD').textContent=''}catch(_){}
  // حمّل مجسم زنجيشن الخارجي؛ يبقى المجسم المضمّن احتياطياً إذا فشل التحميل
- try{new THREE.GLTFLoader().load('./zongshen.glb',gltf=>{
+ try{new THREE.GLTFLoader().load('./zongshen.glb?v=1.10.8',gltf=>{
   const model=gltf.scene||gltf.scenes[0];if(!model)return;
   model.scale.setScalar(3.3);
   const bb=new THREE.Box3().setFromObject(model),cc=bb.getCenter(new THREE.Vector3());
@@ -1338,26 +1338,28 @@ TUKV=TUK;
 function rescueTukFromSheepFence(showNotice=true){
  const p=TUK.g.position;
  const nearFence=p.x>11.8&&p.x<38.2&&p.z>-149&&p.z<-121.2;
- const farFromPlayer=Math.hypot(P.x-p.x,P.z-p.z)>22;
- if(!nearFence&&!farFromPlayer)return false;
- let candidates;
- if(nearFence){
-  candidates=[[GAS_POS.x-8,GAS_POS.z+8],[P.x+3,P.z],[P.x-3,P.z],[P.x,P.z+3],[P.x,P.z-3]];
- }else{
-  candidates=[[P.x+3,P.z],[P.x-3,P.z],[P.x,P.z+3],[P.x,P.z-3],[P.x+3,P.z+3],[P.x-3,P.z-3],[P.x+4,P.z-2],[P.x-4,P.z+2]];
- }
- let spot=candidates.find(([x,z])=>!blocked(x,z));
- if(!spot)spot=candidates[0];
- TUK.g.position.set(spot[0],sheepGround(spot[0],spot[1]),spot[1]);
- TUK.v=0;TUK.gas=0;TUK.brake=0;TUK.hd=0;TUK.g.rotation.y=0;
+ if(!nearFence)return false;
+ TUK.g.position.set(GAS_POS.x-8,sheepGround(GAS_POS.x-8,GAS_POS.z+8),GAS_POS.z+8);TUK.v=0;TUK.gas=0;TUK.brake=0;TUK.hd=0;TUK.g.rotation.y=0;
  try{if(typeof saveNow==='function')saveNow()}catch(e){}
- if(showNotice)toast(nearFence?'🛺 تم إخراج التكتك من سياج الأغنام':'🛺 تم إحضار التكتك إلى جوارك');
+ if(showNotice)toast('🛺 تم إخراج التكتك من سياج الأغنام');
  return true;
 }
 rescueTukFromSheepFence(true);
-const tukRescueBtn=document.createElement('button');tukRescueBtn.id='tukFenceRescue';tukRescueBtn.textContent='🛺 إحضار التكتك';tukRescueBtn.style.cssText='display:none;position:fixed;z-index:38;left:50%;bottom:calc(190px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:11px 18px;border:2px solid #f4d36b;border-radius:13px;background:#8b4b20;color:#fff;font:bold 15px Tahoma;box-shadow:none;text-shadow:none';app.appendChild(tukRescueBtn);
-tukRescueBtn.onclick=()=>{if(rescueTukFromSheepFence(true))tukRescueBtn.style.display='none';else toast('التكتك قريب منك بالفعل')};
-setInterval(()=>{const p=TUK.g.position;const near=p.x>11.8&&p.x<38.2&&p.z>-149&&p.z<-121.2;const far=Math.hypot(P.x-p.x,P.z-p.z)>22;tukRescueBtn.textContent=near?'🛺 إخراج التكتك من السياج':'🛺 إحضار التكتك';tukRescueBtn.style.display=(TUK.loaded&&!DRV&&(near||far))?'block':'none'},700);
+const tukRescueBtn=document.createElement('button');tukRescueBtn.id='tukFenceRescue';tukRescueBtn.textContent='🛺 إحضار التكتك';tukRescueBtn.style.cssText='display:none;position:fixed;z-index:38;left:50%;bottom:calc(190px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:11px 18px;border:2px solid #f4d36b;border-radius:13px;background:#087b45;color:#fff;font:bold 15px Tahoma;box-shadow:none;text-shadow:none';app.appendChild(tukRescueBtn);
+function bringTukNearPlayer(){
+ if(!TUK.loaded){try{TUK.load()}catch(e){}toast('⏳ جارٍ تجهيز التكتك، اضغط مرة أخرى بعد لحظات');return}
+ if(DRV===TUK){toast('أنت تقود التكتك بالفعل');return}
+ const yaw=Number(P.yaw)||0,angles=[yaw+Math.PI,yaw+Math.PI/2,yaw-Math.PI/2,yaw,yaw+Math.PI*.75,yaw-Math.PI*.75,yaw+Math.PI*.25,yaw-Math.PI*.25];
+ let chosen=null;
+ for(const a of angles){const x=P.x+Math.sin(a)*4.2,z=P.z+Math.cos(a)*4.2;if(typeof blocked!=='function'||!blocked(x,z)){chosen={x,z};break}}
+ if(!chosen)chosen={x:P.x+4.2,z:P.z};
+ TUK.g.position.set(chosen.x,sheepGround(chosen.x,chosen.z),chosen.z);
+ TUK.v=0;TUK.gas=0;TUK.brake=0;TUK.hd=yaw;TUK.g.rotation.y=yaw;TUK.gear='P';
+ try{saveNow()}catch(e){}
+ toast('🛺 تم إحضار التكتك إلى جوارك مع الحفاظ على حمولته');
+}
+tukRescueBtn.onclick=bringTukNearPlayer;
+setInterval(()=>{tukRescueBtn.style.display=!DRV?'block':'none'},700);
 setTimeout(()=>TUK.load(),3200);
 })()}catch(e){console.log('tuk block',e)}
 
@@ -1721,9 +1723,11 @@ function fuelDriveTick(dt){
 let GAS_LOADING=false;
 
 // تحميل مجسم محطة الوقود الذي رفعه المستخدم كما هو، مع تصغير موحّد فقط ليتناسب مع مساحة العالم.
-const GAS_MODEL_FILE='./gas_station.glb?v=1.10.7';
+const GAS_MODEL_FILE='./gas_station.glb?v=1.10.8';
 function buildGasStation(){
- if(GAS_STATION||GAS_LOADING)return;
+ // GAS_LOADING is set by loadGasStation before this function is called;
+ // checking it here prevented the GLB from ever being requested.
+ if(GAS_STATION)return;
  const root=new THREE.Group(),ground=sheepGround(GAS_POS.x,GAS_POS.z);
  root.position.set(GAS_POS.x,ground,GAS_POS.z);root.rotation.y=GAS_YAW;
  root.userData.gasStationAsset='old_gas_station.glb';
@@ -1758,8 +1762,9 @@ function buildGasStation(){
  }catch(e){console.warn('gas station GLB',e);if(root.parent)root.parent.remove(root);GAS_STATION=null;GAS_LOADING=false;toast('⚠ تعذّر تحميل مجسم المحطة')}
 }
 function loadGasStation(){if(GAS_LOADING||GAS_STATION)return;GAS_LOADING=true;buildGasStation()}
-// تحميل المحطة مرة عند بدء اللعبة حتى لا تختفي إذا بدأ اللاعب بعيداً عن نطاق التحميل.
-setTimeout(()=>loadGasStation(),2200);
+// ابدأ تحميل المحطة عند تشغيل العالم، وأعد المحاولة من مؤقت الاقتراب إذا فشل التحميل.
+setTimeout(()=>loadGasStation(),1800);
+
 
 const gasBtn=document.createElement('button');gasBtn.id='gasPrompt';gasBtn.textContent='Gas';gasBtn.style.cssText='display:none;position:fixed;z-index:35;left:50%;bottom:calc(112px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:12px 28px;border:2px solid #ffe18a;border-radius:14px;background:linear-gradient(135deg,#168a42,#075a2b);color:#fff;font:bold 19px Arial;box-shadow:none;text-shadow:none';app.appendChild(gasBtn);
 const gasModal=document.createElement('div');gasModal.id='gasModal';gasModal.style.cssText='display:none;position:fixed;inset:0;z-index:80;background:#000b;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:Tahoma,Arial';
