@@ -1334,6 +1334,20 @@ try{const s0=SAVED&&SAVED.v===1&&SAVED.tuk;if(s0){TUK.g.position.x=s0.x;TUK.g.po
  let overflow=0;(s0.sl||[]).forEach((c,k)=>{if(c&&k<TUK.slots.length){const o=mkCart(c[0],c[1]);o.st='bed';o.slot=k;o.veh=TUK;TUK.slots[k]=o;TUK.g.add(o.g);o.g.position.set(...TUK.sp(k));o.g.rotation.set(0,Math.PI/2,0);if(!CARTM.includes(o.m))CARTM.push(o.m)}else if(c&&ITEMS[c[0]]){ITEMS[c[0]].st+=(c[1]||10);overflow++}});if(overflow)toast('📦 تم تنظيم الحمولة: الكراتين الزائدة حُفظت في مخزون الدكان');
  if(SAVED.inTuk){const s=Math.sin(TUK.hd),co=Math.cos(TUK.hd);P.x=TUK.g.position.x+co*1.6+s*1.1;P.z=TUK.g.position.z-s*1.6+co*1.1;P.yaw=TUK.hd+Math.PI/2}}}catch(e){console.log('tuk restore',e)}
 TUKV=TUK;
+// استرجاع آمن: إذا كان الحفظ القديم يضع التكتك داخل سياج الأغنام أو ملاصقاً له، أخرجه إلى خارج البوابة.
+function rescueTukFromSheepFence(showNotice=true){
+ const p=TUK.g.position;
+ const nearFence=p.x>11.8&&p.x<38.2&&p.z>-149&&p.z<-121.2;
+ if(!nearFence)return false;
+ TUK.g.position.set(25,sheepGround(25,-118.5),-118.5);TUK.v=0;TUK.gas=0;TUK.brake=0;TUK.hd=0;TUK.g.rotation.y=0;
+ try{if(typeof save==='function')save()}catch(e){}
+ if(showNotice)toast('🛺 تم إخراج التكتك من سياج الأغنام');
+ return true;
+}
+rescueTukFromSheepFence(true);
+const tukRescueBtn=document.createElement('button');tukRescueBtn.id='tukFenceRescue';tukRescueBtn.textContent='🛺 إخراج التكتك';tukRescueBtn.style.cssText='display:none;position:fixed;z-index:38;left:50%;bottom:calc(190px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:11px 18px;border:2px solid #f4d36b;border-radius:13px;background:#8b4b20;color:#fff;font:bold 15px Tahoma;box-shadow:none;text-shadow:none';app.appendChild(tukRescueBtn);
+tukRescueBtn.onclick=()=>{if(rescueTukFromSheepFence(true))tukRescueBtn.style.display='none';else toast('التكتك بعيد عن سياج الأغنام')};
+setInterval(()=>{const p=TUK.g.position;const near=p.x>11.8&&p.x<38.2&&p.z>-149&&p.z<-121.2;tukRescueBtn.style.display=(TUK.loaded&&!DRV&&near)?'block':'none'},700);
 setTimeout(()=>TUK.load(),3200);
 })()}catch(e){console.log('tuk block',e)}
 
@@ -1378,11 +1392,12 @@ let i=0;for(let r=n-1;r>=1;r-=2){if(r==6)r=5;for(let vt=0;vt<n;vt++)for(let j=0;
 for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(!f[y][x]&&(x+y)%2==0)m[y][x]^=1;return m}
 return(cv,t)=>{const m=qenc(new TextEncoder().encode(t)),n=m.length,s=Math.max(3,Math.floor(300/(n+8))),z=(n+8)*s;cv.width=cv.height=z;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,z,z);g.fillStyle='#000';m.forEach((r,y)=>r.forEach((b,x)=>b&&g.fillRect((x+4)*s,(y+4)*s,s,s)))}})();
 /* --- ضغط/فك الكود --- */
-const pipe=async(cs,u8)=>{const w=cs.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer())};
-const pack=async d=>'DK1:'+btoa(String.fromCharCode(...await pipe(new CompressionStream('deflate-raw'),new TextEncoder().encode(d.type[0]+d.sdp))));
-const unpack=async t=>{t=t.trim();if(t.slice(0,4)!=='DK1:')throw 0;const s=new TextDecoder().decode(await pipe(new DecompressionStream('deflate-raw'),Uint8Array.from(atob(t.slice(4)),c=>c.charCodeAt(0))));return{type:s[0]=='o'?'offer':'answer',sdp:s.slice(1)}};
+const pipe=async(cs,u8)=>{const w=cs.writable.getWriter();await w.write(u8);await w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer())};
+const b64utf=s=>btoa(unescape(encodeURIComponent(s))),unb64utf=s=>decodeURIComponent(escape(atob(s)));
+const pack=async d=>{const raw=d.type[0]+d.sdp;try{return 'DK1:'+btoa(String.fromCharCode(...await pipe(new CompressionStream('deflate-raw'),new TextEncoder().encode(raw))))}catch(e){return 'DK1P:'+b64utf(raw)}};
+const unpack=async t=>{t=String(t||'').trim();let s='';if(t.slice(0,5)==='DK1P:')s=unb64utf(t.slice(5));else if(t.slice(0,4)==='DK1:'){if(!window.DecompressionStream)throw new Error('المتصفح لا يدعم فك ضغط رمز الاتصال');s=new TextDecoder().decode(await pipe(new DecompressionStream('deflate-raw'),Uint8Array.from(atob(t.slice(4)),c=>c.charCodeAt(0))))}else throw new Error('رمز الاتصال غير صحيح؛ انسخ الرمز كاملاً');if(s.length<20||(s[0]!=='o'&&s[0]!=='a'))throw new Error('بيانات رمز الاتصال ناقصة');return{type:s[0]==='o'?'offer':'answer',sdp:s.slice(1)}};
 /* --- الواجهة --- */
-const css=document.createElement('style');css.textContent='#mp{display:flex;z-index:30;background:linear-gradient(#2c3e56,#1b2638)}#mp .box{touch-action:pan-y;text-align:center}#mp button{margin:4px 0}#mp .big{width:100%;font-size:19px;padding:13px}#mp p{font-size:13px;margin:6px 0;opacity:.9;line-height:1.5}#mp textarea{width:100%;height:56px;box-sizing:border-box;border-radius:8px;border:0;padding:6px;font-size:12px;direction:ltr;user-select:text;-webkit-user-select:text}#mp canvas{background:#fff;max-width:100%;border-radius:6px}#mp video{width:100%;max-height:220px;border-radius:8px;display:none}#mpMsg{color:#ffd54a;min-height:18px;font-size:13px}';document.head.appendChild(css);
+const css=document.createElement('style');css.textContent='#mp{display:flex;z-index:30;background:linear-gradient(#2c3e56,#1b2638)}#mp .box{touch-action:pan-y;text-align:center}#mp button{margin:4px 0}#mp .big{width:100%;font-size:19px;padding:13px}#mp p{font-size:13px;margin:6px 0;opacity:.9;line-height:1.5}#mp textarea{width:100%;height:76px;box-sizing:border-box;border-radius:8px;border:0;padding:6px;font-size:12px;direction:ltr;user-select:text;-webkit-user-select:text}#mp canvas{background:#fff;max-width:100%;border-radius:6px}#mp video{width:100%;max-height:220px;border-radius:8px;display:none}#mpMsg{color:#ffd54a;min-height:18px;font-size:13px}';document.head.appendChild(css);
 const ov=document.createElement('div');ov.className='modal';ov.id='mp';ov.innerHTML='<div class="box" id="mpBox"></div>';app.appendChild(ov);
 const box=q('mpBox');let started=false;
 const ui=(h)=>{stopScan();box.innerHTML=h+'<div id="mpMsg"></div>'};const msg=t=>{const e=q('mpMsg');if(e)e.textContent=t};
@@ -1392,21 +1407,22 @@ function multiUI(){if(link)return linkedUI();ui('<h3 style="margin:4px">👥 ل�
 function linkedUI(){ui('<h3>✅ متصل بصديقك</h3><button class="big" id="mpX" style="background:#c0392b">🔌 قطع الاتصال</button><button class="big g" id="mpC">متابعة اللعب</button>');q('mpX').onclick=()=>{endPC();hide()};q('mpC').onclick=hide}
 /* --- الاتصال --- */
 let pc=null,dc=null,link=false,rm=null,tgt=null,stream=null,timer=0;
-const gather=p=>new Promise(ok=>{if(p.iceGatheringState==='complete')return ok();const f=()=>{if(p.iceGatheringState==='complete'){p.removeEventListener('icegatheringstatechange',f);ok()}};p.addEventListener('icegatheringstatechange',f);setTimeout(ok,3000)});
-function newPC(){endPC();pc=new RTCPeerConnection({iceServers:[]});pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc&&pc.connectionState))lost()}}
+const gather=p=>new Promise(ok=>{if(p.iceGatheringState==='complete')return ok();let done=false;const finish=()=>{if(done)return;done=true;p.removeEventListener('icegatheringstatechange',f);ok()};const f=()=>{if(p.iceGatheringState==='complete')finish()};p.addEventListener('icegatheringstatechange',f);setTimeout(finish,8500)});
+function newPC(){endPC();link=false;pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}],iceCandidatePoolSize:4});pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc&&pc.connectionState))lost()};pc.oniceconnectionstatechange=()=>{if(pc&&pc.iceConnectionState==='failed')msg('تعذّر الوصول للجهاز الآخر. تأكد أنكما على نفس شبكة Wi-Fi أو نقطة الاتصال ثم أعد المحاولة.')}}
 function endPC(){try{dc&&dc.close()}catch(_){}try{pc&&pc.close()}catch(_){}dc=pc=null;lost()}
 function wire(c){dc=c;c.onopen=()=>{link=true;tgt=null;if(!rm){rm=person();S.add(rm.g);rm.g.position.set(P.x,0,P.z)}q('mpPill').style.display='';hide();toast('🤝 تم الاتصال بصديقك')};c.onclose=lost;c.onmessage=e=>{try{tgt=JSON.parse(e.data)}catch(_){}}}
 function lost(){if(link)toast('🔌 انقطع الاتصال');link=false;if(rm){S.remove(rm.g);rm=null}tgt=null;const p=q('mpPill');if(p)p.style.display='none'}
 const codeUI=async(title,note,d,extra)=>{const code=await pack(d);ui('<h3 style="margin:4px">'+title+'</h3><p>'+note+'</p><canvas id="mpQ"></canvas><button id="mpCp" style="width:100%;background:#555">📋 نسخ الكود</button>'+extra);try{QR(q('mpQ'),code)}catch(e){msg('تعذّر رسم الرمز — استخدم نسخ الكود')}q('mpCp').onclick=()=>{try{navigator.clipboard.writeText(code);msg('تم النسخ')}catch(_){msg('انسخه يدوياً')}}};
-const inputUI=(label,go)=>'<p>'+label+'</p><button class="big g" id="mpSc">📷 مسح الرمز بالكاميرا</button><video id="mpV" playsinline muted></video><textarea id="mpT" placeholder="أو الصق الكود هنا"></textarea><button class="big" id="mpA" style="background:#2a6fb0">متابعة ▶</button>';
+const inputUI=(label,go)=>'<p>'+label+'</p><button class="big g" id="mpSc">📷 مسح الرمز بالكاميرا</button><video id="mpV" playsinline muted></video><textarea id="mpT" placeholder="الصق رمز المضيف هنا"></textarea><button id="mpPaste" style="width:100%;background:#596779">📋 لصق من الحافظة</button><button class="big" id="mpA" style="background:#2a6fb0">متابعة ▶</button>';
+const pasteCodeButton=()=>{const b=q('mpPaste');if(b)b.onclick=async()=>{try{const t=await navigator.clipboard.readText();if(!t)throw new Error();q('mpT').value=t;msg('✅ تم لصق الرمز. اضغط متابعة.')}catch(e){msg('اضغط داخل مربع الرمز واختر «لصق» من لوحة المفاتيح.')}}};
 async function host(){ui('<p>جارٍ إنشاء الغرفة…</p>');try{newPC();wire(pc.createDataChannel('g',{ordered:false,maxRetransmits:0}));await pc.setLocalDescription(await pc.createOffer());await gather(pc);
-await codeUI('📡 الخطوة 1','خلّ صديقك يضغط «البحث عن صديق» ويمسح هذا الرمز:',pc.localDescription,'<p>📷 <b>الخطوة 2</b>: بعدها امسح رمز الرد الظاهر عنده:</p><button class="big g" id="mpSc">📷 مسح رمز الرد</button><video id="mpV" playsinline muted></video><textarea id="mpT" placeholder="أو الصق كود الرد هنا"></textarea><button class="big" id="mpA" style="background:#2a6fb0">اتصال ▶</button><button id="mpB" style="background:#555;width:100%">رجوع</button>');
-const apply=async t=>{try{await pc.setRemoteDescription(await unpack(t));msg('⏳ جارٍ الاتصال…')}catch(e){msg('❌ كود غير صالح')}};
-q('mpSc').onclick=()=>scan(apply);q('mpA').onclick=()=>apply(q('mpT').value);q('mpB').onclick=()=>{endPC();multiUI()}}catch(e){ui('<p>❌ تعذّر الإنشاء: '+e+'</p><button id="mpB">رجوع</button>');q('mpB').onclick=multiUI}}
+await codeUI('📡 الخطوة 1','خلّ صديقك يضغط «البحث عن صديق» ويمسح هذا الرمز:',pc.localDescription,'<p>📷 <b>الخطوة 2</b>: بعدها امسح رمز الرد الظاهر عنده:</p><button class="big g" id="mpSc">📷 مسح رمز الرد</button><video id="mpV" playsinline muted></video><textarea id="mpT" placeholder="الصق رمز الرد هنا"></textarea><button id="mpPaste" style="width:100%;background:#596779">📋 لصق من الحافظة</button><button class="big" id="mpA" style="background:#2a6fb0">اتصال ▶</button><button id="mpB" style="background:#555;width:100%">رجوع</button>');
+const apply=async t=>{const btn=q('mpA');if(btn)btn.disabled=true;try{if(!t||!String(t).trim())throw new Error('الصق رمز الرد أولاً');if(!pc)throw new Error('انتهت الغرفة؛ أنشئ غرفة جديدة');msg('⏳ جارٍ فحص رمز الرد…');const d=await unpack(t);msg('⏳ جارٍ توصيل الجهازين…');await Promise.race([pc.setRemoteDescription(d),new Promise((_,rej)=>setTimeout(()=>rej(new Error('انتهت مهلة الاتصال؛ تأكد من نسخ رمز الرد كاملاً')),18000))]);msg('تم إرسال رمز الرد. انتظر حتى يظهر اتصال صديقك…')}catch(e){msg('❌ '+(e&&e.message?e.message:'تعذّر الاتصال'))}finally{if(btn)btn.disabled=false}};
+pasteCodeButton();q('mpSc').onclick=()=>scan(apply);q('mpA').onclick=()=>apply(q('mpT').value);q('mpB').onclick=()=>{endPC();multiUI()}}catch(e){ui('<p>❌ تعذّر الإنشاء: '+e+'</p><button id="mpB">رجوع</button>');q('mpB').onclick=multiUI}}
 function joinUI(){ui('<h3 style="margin:4px">🔍 الانضمام</h3>'+inputUI('امسح رمز QR الظاهر في جهاز المضيف (أو الصق كوده):')+'<button id="mpB" style="background:#555;width:100%">رجوع</button>');
-const go=async t=>{try{const d=await unpack(t);msg('⏳ جارٍ التجهيز…');newPC();pc.ondatachannel=e=>wire(e.channel);await pc.setRemoteDescription(d);await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
-await codeUI('📡 رمز الرد','خلّ المضيف يضغط «مسح رمز الرد» ويمسح هذا الرمز. سيتصل الجهازان تلقائياً.',pc.localDescription,'<button id="mpB" style="background:#555;width:100%">إلغاء</button>');q('mpB').onclick=()=>{endPC();multiUI()}}catch(e){msg('❌ كود غير صالح')}};
-q('mpSc').onclick=()=>scan(go);q('mpA').onclick=()=>go(q('mpT').value);q('mpB').onclick=multiUI}
+const go=async t=>{const btn=q('mpA');if(btn)btn.disabled=true;try{if(!t||!String(t).trim())throw new Error('الصق رمز المضيف أولاً');msg('⏳ جارٍ قراءة الرمز…');const d=await unpack(t);msg('⏳ جارٍ تجهيز الاتصال…');newPC();pc.ondatachannel=e=>wire(e.channel);await pc.setRemoteDescription(d);await pc.setLocalDescription(await pc.createAnswer());msg('⏳ جارٍ تجهيز رمز الرد…');await gather(pc);
+await codeUI('📡 رمز الرد','انسخ هذا الرمز وأرسله للمضيف، أو دعه يمسحه بالكاميرا. سيكتمل الاتصال تلقائياً.',pc.localDescription,'<button id="mpB" style="background:#555;width:100%">إلغاء</button>');q('mpB').onclick=()=>{endPC();multiUI()}}catch(e){msg('❌ '+(e&&e.message?e.message:'تعذّر تجهيز الاتصال'))}finally{if(btn)btn.disabled=false}};
+pasteCodeButton();q('mpSc').onclick=()=>scan(go);q('mpA').onclick=()=>go(q('mpT').value);q('mpB').onclick=multiUI}
 async function scan(cb){if(!('BarcodeDetector' in window)||!navigator.mediaDevices)return msg('📷 المسح غير مدعوم في هذا المتصفح — الصق الكود يدوياً');
 try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}})}catch(e){return msg('📷 تعذّر فتح الكاميرا (تحتاج إذن وصفحة https) — الصق الكود يدوياً')}
 const v=q('mpV');v.srcObject=stream;v.style.display='block';await v.play();const bd=new BarcodeDetector({formats:['qr_code']});
@@ -1672,7 +1688,7 @@ const sheepUIRefresh=setInterval(updateSheepButton,500);
 window.addEventListener('beforeunload',saveSheepState);
 
 // ===== ⛽ محطة الوقود البعيدة + خزان مستقل لكل مركبة =====
-const GAS_POS=new THREE.Vector3(164,0,-30),GAS_YAW=-Math.PI/2,GAS_PUMP_LOCAL=new THREE.Vector3(.64,0,-1.71),GAS_PUMP_POS=new THREE.Vector3(165.71,0,-29.36),GAS_SCALE=1,GAS_PRICE=4;
+const GAS_POS=new THREE.Vector3(164,0,-30),GAS_YAW=-Math.PI/2,GAS_PUMP_LOCAL=new THREE.Vector3(-1.08,0,-.19),GAS_PUMP_POS=new THREE.Vector3(164.65,0,-31.08),GAS_SCALE=.005,GAS_PRICE=4;
 const GAS_CAP={tuk:100,car:100};
 let FUEL={tuk:12,car:60};
 try{const fs=JSON.parse(localStorage.getItem('dk_fuel_v1')||'null');if(fs&&fs.v===1){FUEL.tuk=Math.max(0,Math.min(GAS_CAP.tuk,Number(fs.tuk)||0));FUEL.car=Math.max(0,Math.min(GAS_CAP.car,Number(fs.car)||0))}}catch(e){}
@@ -1693,72 +1709,46 @@ function fuelDriveTick(dt){
 // الطريق الإضافي يواصل الطريق الحالي إلى المحطة دون تغيير مسار الدكاكين أو الحظيرة.
 // المحطة محملة كملف مستقل ليبقى حجم index.html مناسباً، ويُخزّنها عامل الخدمة للعمل دون إنترنت.
 let GAS_LOADING=false;
+
+// تحميل مجسم محطة الوقود الذي رفعه المستخدم كما هو، مع تصغير موحّد فقط ليتناسب مع مساحة العالم.
+const GAS_MODEL_FILE='./gas_station.glb';
 function buildGasStation(){
- if(GAS_STATION)return;
+ if(GAS_STATION||GAS_LOADING)return;
  const root=new THREE.Group(),ground=sheepGround(GAS_POS.x,GAS_POS.z);
  root.position.set(GAS_POS.x,ground,GAS_POS.z);root.rotation.y=GAS_YAW;
- const mat=(c,r=.82,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
- const asphalt=mat(0x292c2e,1),concrete=mat(0xb9b7ae,1),white=mat(0xe7e4d9,.92),red=mat(0xb51f25,.65),dark=mat(0x202326,.75),steel=mat(0x777b7b,.55,.35),glass=new THREE.MeshStandardMaterial({color:0x8fb4c6,roughness:.2,metalness:.08,transparent:true,opacity:.82}),green=mat(0x286c3d,.9),brick=mat(0x986b4d,.95),yellow=mat(0xf0c84a,.55);
- const add=(geo,ma,x,y,z,rx=0,ry=0,rz=0,collider=false)=>{const o=new THREE.Mesh(geo,ma);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);o.castShadow=true;o.receiveShadow=true;root.add(o);if(collider){o.userData.boxCollider={width:geo.parameters?.width||0,height:geo.parameters?.height||0,depth:geo.parameters?.depth||0};const w=o.userData.boxCollider.width,d=o.userData.boxCollider.depth;const pts=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]].map(([a,b])=>{const v=root.localToWorld(new THREE.Vector3(x+a,y,z+b));return [v.x,v.z]});const xs=pts.map(a=>a[0]),zs=pts.map(a=>a[1]);const rc=[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)];if(typeof RC!=='undefined')RC.push(rc);o.userData.rc=rc;}return o};
- const B=(w,h,d,ma,x,y,z,collider=false)=>add(new THREE.BoxGeometry(w,h,d),ma,x,y,z,0,0,0,collider);
- const C=(rt,rb,h,ma,x,y,z,seg=16)=>add(new THREE.CylinderGeometry(rt,rb,h,seg),ma,x,y,z);
- // 1) Exact asphalt slab: 15.3 x 0.2 x 14 m, centered at (0.9,-0.06,-3).
- B(15.3,.2,14,asphalt,.9,-.06,-3);
- // Join the station's street-facing edge to the existing road without shifting the shop or canopy.
- const approach=new THREE.Mesh(new THREE.PlaneGeometry(.2,10),asphalt);approach.rotation.x=-Math.PI/2;approach.position.set(0,-.055,9);root.add(approach);
- // Raised curb strips, flush with the slab top.
- B(15.3,.12,.16,concrete,.9,.10,-10.0);B(15.3,.12,.16,concrete,.9,.10,4.0);
- // 2) Canopy roof and front fascia at the supplied coordinates.
- B(8.8,.53,5.6,white,.57,3.31,-1.74);
- B(5,.85,.12,red,1.1,3.47,.99);
- // Weathered fascia face and REDSTAR sign.
- B(4.78,.68,.025,concrete,1.1,3.47,1.064);
- const sc=document.createElement('canvas');sc.width=1024;sc.height=220;const cx=sc.getContext('2d');
- cx.clearRect(0,0,1024,220);cx.fillStyle='#dedbd0';cx.fillRect(0,0,1024,220);cx.strokeStyle='#6e6a61';cx.lineWidth=9;cx.strokeRect(8,8,1008,204);
- cx.fillStyle='#bd1e26';cx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?48:105,x=120+Math.cos(a)*r,y=110+Math.sin(a)*r;i?cx.lineTo(x,y):cx.moveTo(x,y)}cx.closePath();cx.fill();
- cx.fillStyle='#423b34';cx.font='bold 108px Arial';cx.textAlign='left';cx.textBaseline='middle';cx.fillText('REDSTAR GAS',250,115);
- const signTex=new THREE.CanvasTexture(sc);signTex.anisotropy=8;const sign=new THREE.Mesh(new THREE.PlaneGeometry(4.7,.67),new THREE.MeshBasicMaterial({map:signTex}));sign.position.set(1.1,3.47,1.083);root.add(sign);
- // Two support columns: exact 0.12 x 2.95 x 1.18 m, centers x=-0.32 and x=1.60.
- for(const x of [-.32,1.60]){B(.12,2.95,1.18,white,x,1.525,-1.74,true);B(.22,.12,1.28,steel,x,.06,-1.74)}
- // Pump island: exact dimensions and center.
- B(2.5,.68,1.18,concrete,.63,-.16,-1.67,true);
- // Pump housing dimensions 0.58 x 1.04 x 0.36; coordinate is its base/pivot.
- const pump=new THREE.Group();pump.position.set(.64,.16,-1.71);root.add(pump);
- const pumpBody=new THREE.Mesh(new THREE.BoxGeometry(.58,1.04,.36),white);pumpBody.position.set(0,.52,0);pumpBody.castShadow=true;pumpBody.receiveShadow=true;pump.add(pumpBody);pump.userData.boxCollider={width:.58,height:1.04,depth:.36};{const pp=[[-.29,-.18],[.29,-.18],[.29,.18],[-.29,.18]].map(([a,b])=>{const v=root.localToWorld(new THREE.Vector3(.64+a,.68,-1.71+b));return [v.x,v.z]});const xs=pp.map(a=>a[0]),zs=pp.map(a=>a[1]);const prc=[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)];RC.push(prc);pump.userData.rc=prc;}
- const pbox=(w,h,d,ma,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),ma);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;pump.add(o);return o};
- const screen=pbox(.38,.25,.025,glass,0,.78,.194);
- pbox(.42,.07,.025,red,0,.94,.195);pbox(.12,.12,.025,steel,.18,.48,.195);
- // Digital readout on the pump, legible at close range.
- const pc=document.createElement('canvas');pc.width=512;pc.height=180;const pctx=pc.getContext('2d');pctx.fillStyle='#10191a';pctx.fillRect(0,0,512,180);pctx.fillStyle='#8cff9b';pctx.font='bold 64px monospace';pctx.fillText('4.00 $',38,112);const ptex=new THREE.CanvasTexture(pc);const pdisp=new THREE.Mesh(new THREE.PlaneGeometry(.34,.12),new THREE.MeshBasicMaterial({map:ptex}));pdisp.position.set(0,.78,.211);pump.add(pdisp);
- // Hose and nozzle (separate meshes); nozzle is held at its hanger until interaction is wired.
- const nozzlePivot=new THREE.Group();nozzlePivot.position.set(-.21,.61,.35);nozzlePivot.rotation.z=Math.PI;nozzlePivot.rotation.y=Math.PI; pump.add(nozzlePivot);
- const nozzle=new THREE.Mesh(new THREE.BoxGeometry(.04,.33,.22),steel);nozzle.position.set(0,-.165,0);nozzle.castShadow=true;nozzlePivot.add(nozzle);
- const grip=new THREE.Mesh(new THREE.BoxGeometry(.055,.11,.07),dark);grip.position.set(0,-.27,.015);nozzlePivot.add(grip);
- const ghostMat=new THREE.MeshBasicMaterial({color:0x7be7ff,transparent:true,opacity:.24,wireframe:true});const ghost=new THREE.Mesh(new THREE.BoxGeometry(.04,.33,.22),ghostMat);ghost.position.copy(nozzle.position);nozzlePivot.add(ghost);
- const hosePts=[];for(let i=0;i<9;i++){const t=i/8;hosePts.push(new THREE.Vector3(-.26-.12*Math.sin(t*Math.PI),.9-t*.58,.18+t*.22+.18*Math.sin(t*Math.PI)))}
- const hoseCurve=new THREE.CatmullRomCurve3(hosePts);const hose=new THREE.Mesh(new THREE.TubeGeometry(hoseCurve,32,.022,7,false),dark);pump.add(hose);
- // Convenience store: exact 6.9 x 2.45 x 2.6 m box at (0.56,1.28,-5.8).
- B(6.9,2.45,2.6,white,.56,1.28,-5.8,true);
- // Store front faces +z; glass windows and door are placed on that wall.
- B(1.75,1.0,.035,glass,-.95,1.55,-4.475);B(1.75,1.0,.035,glass,1.05,1.55,-4.475);
- B(.85,2.05,.06,red,2.55,1.05,-4.46,true);B(.68,1.8,.025,glass,2.55,1.05,-4.415);
- // Three low perimeter walls, each 1.5 m high.
- B(12,1.5,.16,brick,.55,.75,-7.05,true);
- B(.16,1.5,3,brick,6.5,.75,-5.55,true);
- B(.16,1.5,5,brick,-5.35,.75,-4.55,true);
- // Pump details: hose return hook and small warning strip.
- B(.09,.16,.08,steel,-.21,.85,.20);B(.44,.035,.025,yellow,.64,1.02,-1.50);
- // Twelve optional ghost delivery positions on the right side of the forecourt.
- const ghostBox=(w,h,d,x,y,z,color)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.20,wireframe:true}));m.position.set(x,y,z);root.add(m);m.userData.deliveryGhost=true;return m};
- for(let i=0;i<4;i++)ghostBox(.37,.32,.36,6.2,.16,-4.3-i*.47,0xf0c84a);
- for(let i=0;i<4;i++)ghostBox(.30,.33,.43,4.2,.165,-5.3-i*.47,0x7bd8ff);
- for(let i=0;i<4;i++)ghostBox(.38,.55,.38,5.25+i*.32,.275,-6.7,0xd98a43);
- // Store/pump collision boxes have been added to RC in world coordinates.
- root.userData.gasStationDimensions='meters';root.userData.gasStationOrigin=GAS_POS.clone();
+ root.userData.gasStationAsset='old_gas_station.glb';
  S.add(root);GAS_STATION=root;
- console.log('Meter-accurate gas station built at',GAS_POS.x,GAS_POS.z);
+ try{
+  new THREE.GLTFLoader().load(GAS_MODEL_FILE,gltf=>{
+   try{
+    const model=gltf.scene||gltf.scenes[0];
+    if(!model)throw new Error('GLB scene is empty');
+    model.scale.setScalar(.005);
+    model.updateMatrixWorld(true);
+    const bounds=new THREE.Box3().setFromObject(model),center=bounds.getCenter(new THREE.Vector3());
+    model.position.x-=center.x;model.position.y-=bounds.min.y;model.position.z-=center.z;
+    model.updateMatrixWorld(true);
+    model.traverse(o=>{
+     if(!o.isMesh)return;
+     o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false;
+     const mats=Array.isArray(o.material)?o.material:[o.material];
+     mats.forEach(m=>{if(!m)return;m.side=THREE.DoubleSide;if(m.map)m.map.anisotropy=4;m.needsUpdate=true});
+    });
+    root.add(model);
+    root.userData.dimensionsMeters=new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()).toArray();
+    root.userData.origin=GAS_POS.clone();
+    GAS_LOADING=false;
+    console.log('Uploaded gas station GLB loaded in original proportions',root.userData.dimensionsMeters);
+   }catch(e){console.warn('gas station GLB setup',e);if(root.parent)root.parent.remove(root);GAS_STATION=null;GAS_LOADING=false;toast('⚠ تعذّر تجهيز مجسم المحطة')}
+  },undefined,e=>{
+   console.warn('gas station GLB load',e);
+   if(root.parent)root.parent.remove(root);GAS_STATION=null;GAS_LOADING=false;
+   toast('⚠ لم يتم تحميل مجسم المحطة؛ تأكد من رفع gas_station.glb');
+  });
+ }catch(e){console.warn('gas station GLB',e);if(root.parent)root.parent.remove(root);GAS_STATION=null;GAS_LOADING=false;toast('⚠ تعذّر تحميل مجسم المحطة')}
 }
-function loadGasStation(){if(GAS_LOADING||GAS_STATION)return;GAS_LOADING=true;try{buildGasStation()}catch(e){console.warn('gas station build',e);toast('⚠ تعذّر تجهيز محطة الوقود')}finally{GAS_LOADING=false}}
+function loadGasStation(){if(GAS_LOADING||GAS_STATION)return;GAS_LOADING=true;buildGasStation()}
+
 
 const gasBtn=document.createElement('button');gasBtn.id='gasPrompt';gasBtn.textContent='Gas';gasBtn.style.cssText='display:none;position:fixed;z-index:35;left:50%;bottom:calc(112px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:12px 28px;border:2px solid #ffe18a;border-radius:14px;background:linear-gradient(135deg,#168a42,#075a2b);color:#fff;font:bold 19px Arial;box-shadow:none;text-shadow:none';app.appendChild(gasBtn);
 const gasModal=document.createElement('div');gasModal.id='gasModal';gasModal.style.cssText='display:none;position:fixed;inset:0;z-index:80;background:#000b;align-items:center;justify-content:center;padding:18px;direction:rtl;font-family:Tahoma,Arial';
@@ -1790,7 +1780,7 @@ setInterval(()=>{
  fuelDriveTick(.25);
  const pos=P,d=Math.hypot(pos.x-GAS_PUMP_POS.x,pos.z-GAS_PUMP_POS.z);
  if(!GAS_STATION&&!GAS_LOADING&&Math.hypot(pos.x-GAS_POS.x,pos.z-GAS_POS.z)<115)loadGasStation();
- gasBtn.style.display=(!DRV&&d<2.6)?'block':'none';
+ const gasActor=(DRV&&DRV.g)?DRV.g.position:P;const gd=Math.hypot(gasActor.x-GAS_PUMP_POS.x,gasActor.z-GAS_PUMP_POS.z);gasBtn.style.display=(gd<3.1)?'block':'none';
  if(DRV&&DRV.g){const k=fuelKey(DRV);fuelHud.style.display='block';fuelHud.textContent='⛽ '+FUEL[k].toFixed(1)+' / '+GAS_CAP[k]+' L'}else fuelHud.style.display='none';
 },250);
 
